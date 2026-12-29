@@ -162,6 +162,55 @@ int main() {
   kfchen_format_target_entry(probe, formatted);
   assert(std::strcmp(formatted, "unavailable") == 0);
 
+  assert(kfchen_target_probe_retryable(
+      KFCHenTargetEntryReason::protection_failed));
+  assert(kfchen_target_probe_retryable(
+      KFCHenTargetEntryReason::copyout_failed));
+  assert(!kfchen_target_probe_retryable(
+      KFCHenTargetEntryReason::jump_indirect));
+  assert(!kfchen_target_probe_retryable(
+      KFCHenTargetEntryReason::non_executable));
+
+  int resolved = 0, checked = 0, waited = 0;
+  uint64_t method = 0;
+  unsigned attempts = 0;
+  auto resolve = [&] { return uint64_t(0x1000 + ++resolved); };
+  auto wait = [&] { ++waited; };
+  auto transient_then_clean = [&](uint64_t candidate,
+                                  KFCHenTargetProbe *result) {
+    assert(candidate == uint64_t(0x1000 + resolved));
+    result->reason = ++checked < 3
+                         ? KFCHenTargetEntryReason::protection_failed
+                         : KFCHenTargetEntryReason::clean;
+    return result->reason == KFCHenTargetEntryReason::clean;
+  };
+  assert(kfchen_probe_target_bounded(resolve, transient_then_clean, wait, 5,
+                                     &method, &probe, &attempts));
+  assert(resolved == 3 && checked == 3 && waited == 2 && attempts == 3);
+  assert(method == 0x1003 && probe.reason == KFCHenTargetEntryReason::clean);
+
+  resolved = checked = waited = 0;
+  auto occupied = [&](uint64_t, KFCHenTargetProbe *result) {
+    ++checked;
+    result->reason = KFCHenTargetEntryReason::jump_relative;
+    return false;
+  };
+  assert(!kfchen_probe_target_bounded(resolve, occupied, wait, 5, &method,
+                                      &probe, &attempts));
+  assert(resolved == 1 && checked == 1 && waited == 0 && attempts == 1);
+  assert(probe.reason == KFCHenTargetEntryReason::jump_relative);
+
+  resolved = checked = waited = 0;
+  auto unavailable = [&](uint64_t, KFCHenTargetProbe *result) {
+    ++checked;
+    result->reason = KFCHenTargetEntryReason::copyout_failed;
+    return false;
+  };
+  assert(!kfchen_probe_target_bounded(resolve, unavailable, wait, 3, &method,
+                                      &probe, &attempts));
+  assert(resolved == 3 && checked == 3 && waited == 2 && attempts == 3);
+  assert(probe.reason == KFCHenTargetEntryReason::copyout_failed);
+
   KFCHenHookDispatch dispatch;
   KFCHenHookSubscriptionV1 hook{};
   hook.abi_version = KFCHEN_HOOK_BROKER_ABI;

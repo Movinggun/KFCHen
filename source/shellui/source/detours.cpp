@@ -53,6 +53,33 @@ struct ImageReq {
   MonoImage **out;
 };
 
+static bool preflight_update_target(MonoImage *image, uint64_t *address) {
+  KFCHenTargetProbe probe{};
+  unsigned attempts = 0;
+  const bool clean = kfchen_probe_target_bounded(
+      [&] {
+        return get_address_of_method(image, "Sce.PlayStation.PUI",
+                                     "Application", "Update", 0);
+      },
+      [](uint64_t target, KFCHenTargetProbe *result) {
+        return kfchen_broker_target_clean(target, result);
+      },
+      [] { usleep(50000); }, 5, address, &probe, &attempts);
+  if (!clean) {
+    char entry[33]{};
+    kfchen_format_target_entry(probe, entry);
+    hen_log(ERROR,
+            "[KFCHen broker] PUI.Application.Update preflight failed "
+            "after %u attempt(s): reason=%s first_prot=%d last_prot=%d "
+            "entry16=%s",
+            attempts, kfchen_target_entry_reason_name(probe.reason),
+            probe.first_protection, probe.last_protection, entry);
+  } else if (attempts > 1)
+    hen_log(INFO, "[KFCHen broker] PUI.Application.Update preflight "
+                  "recovered after %u attempt(s)", attempts);
+  return clean;
+}
+
 template <typename T>
 static bool detour_mono_method(MonoImage *image, const char *namesp,
                                const char *klass, const char *method,
@@ -184,6 +211,12 @@ bool detour_mono_methods() {
     }
   }
 
+  // Resolve and validate the complete shared broker before installing any
+  // ShellUI detour. The later checks immediately precede each actual detour.
+  if (!preflight_rn_scripts(REACTPUI_img) ||
+      !preflight_update_target(pui_img, nullptr))
+    return false;
+
   MonoImage *react_modules_img = nullptr;
 
   if (require_image(react_modules_dll, &react_modules_img) &&
@@ -304,8 +337,10 @@ bool detour_mono_methods() {
       hen_log(WARN, "[HomeUI] SetinvertedIconSource not found, the top-nav "
                     "button may go blank when focused");
 
-    if (!hook_rn_scripts(REACTPUI_img))
-      hen_log(FAIL, "[Folders] No RunScript hook, so no home screen folders");
+    if (!hook_rn_scripts(REACTPUI_img)) {
+      hen_log(FAIL, "[Folders] Could not install both script hooks");
+      return false;
+    }
 
     if (resolve_app_reload(react_common_img)) {
       if (!rn_scripts_adopted()) {
@@ -334,17 +369,16 @@ bool detour_mono_methods() {
   hook_title_id_setting();
   watch_debug_notifications();
 
-  const uint64_t update_method = get_address_of_method(
-      pui_img, "Sce.PlayStation.PUI", "Application", "Update", 0);
-  if (!kfchen_broker_target_clean(update_method)) {
-    hen_log(ERROR, "[KFCHen broker] PUI.Application.Update already hooked or "
-                   "has an unsupported entry; load KFCHen first");
+  uint64_t update_method = 0;
+  if (!preflight_update_target(pui_img, &update_method))
+    return false;
+  void *update_tramp = detour_function(update_method, (void *)&on_render_detour);
+  if (!update_tramp) {
+    hen_log(ERROR, "[KFCHen broker] PUI.Application.Update could not be "
+                   "detoured");
     return false;
   }
-  if (!detour_mono_method(pui_img, "Sce.PlayStation.PUI", "Application",
-                          "Update", 0, OnRender_orig,
-                          (void *)&on_render_detour))
-    return false;
+  OnRender_orig = reinterpret_cast<decltype(OnRender_orig)>(update_tramp);
   kfchen_broker_set_update_target(update_method, (uint64_t)&on_render_detour);
 
   return true;

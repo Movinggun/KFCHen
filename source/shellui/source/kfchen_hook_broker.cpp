@@ -182,13 +182,21 @@ bool kfchen_broker_target_clean(uint64_t method, KFCHenTargetProbe *probe) {
       probe->reason = KFCHenTargetEntryReason::missing_method;
     return false;
   }
-  const int protection = kernel_get_vmem_protection(getpid(), method, 16);
-  if (protection < 0) {
+  // The SDK's protection query is for a point in the map. Asking it for a
+  // whole unaligned JIT span can fail even when the entry is executable.
+  // Cover the maximum 32-byte prologue that detour_function may rewrite.
+  const int first = kernel_get_vmem_protection(getpid(), method, 1);
+  const int last = kernel_get_vmem_protection(getpid(), method + 31, 1);
+  if (probe) {
+    probe->first_protection = first;
+    probe->last_protection = last;
+  }
+  if (first < 0 || last < 0) {
     if (probe)
       probe->reason = KFCHenTargetEntryReason::protection_failed;
     return false;
   }
-  if (!(protection & PROT_EXEC)) {
+  if (!(first & PROT_EXEC) || !(last & PROT_EXEC)) {
     if (probe)
       probe->reason = KFCHenTargetEntryReason::non_executable;
     return false;

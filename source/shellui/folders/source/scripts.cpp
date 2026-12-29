@@ -585,6 +585,57 @@ void console_log_detour(MonoString *message, int level, void *error,
   kfchen_broker_console_log(message, level, error, userarg,
                             console_log_handler);
 }
+
+bool probe_script_method(MonoImage *image, MonoClass *klass,
+                         const char *method, int argc, uint64_t *address) {
+  KFCHenTargetProbe probe{};
+  unsigned attempts = 0;
+  const bool clean = kfchen_probe_target_bounded(
+      [&] { return get_address_of_method(image, klass, method, argc); },
+      [](uint64_t target, KFCHenTargetProbe *result) {
+        return kfchen_broker_target_clean(target, result);
+      },
+      [] { usleep(50000); }, 5, address, &probe, &attempts);
+  if (!clean) {
+    char entry[33]{};
+    kfchen_format_target_entry(probe, entry);
+    hen_log(ERROR,
+            "[KFCHen broker] %s preflight failed after %u attempt(s): "
+            "reason=%s first_prot=%d last_prot=%d entry16=%s",
+            method, attempts, kfchen_target_entry_reason_name(probe.reason),
+            probe.first_protection, probe.last_protection, entry);
+  } else if (attempts > 1)
+    hen_log(INFO, "[KFCHen broker] %s preflight recovered after %u "
+                  "attempt(s)", method, attempts);
+  return clean;
+}
+
+bool resolve_script_targets(MonoImage *image, MonoClass **executor_class,
+                            uint64_t *run, uint64_t *log) {
+  MonoClass *klass = nullptr;
+  for (const char *name : {"JSJavaScriptExecutor", "JSCJavaScriptExecutor"}) {
+    klass = image ? mono_class_from_name(image, kExecutorNamespace, name)
+                  : nullptr;
+    if (klass)
+      break;
+  }
+  if (!klass) {
+    hen_log(FAIL, "[Folders] No JavaScript executor class in %s",
+            kExecutorNamespace);
+    return false;
+  }
+  uint64_t run_address = 0, log_address = 0;
+  if (!probe_script_method(image, klass, "RunScript", 1, &run_address) ||
+      !probe_script_method(image, klass, "ConsoleLog", 4, &log_address))
+    return false;
+  if (executor_class)
+    *executor_class = klass;
+  if (run)
+    *run = run_address;
+  if (log)
+    *log = log_address;
+  return true;
+}
 }
 
 void push_title_names() {
@@ -611,31 +662,20 @@ bool home_folders_active() { return folders_active || apps_adopted; }
 
 bool rn_scripts_adopted() { return apps_adopted; }
 
+bool preflight_rn_scripts(MonoImage *image) {
+  return resolve_script_targets(image, nullptr, nullptr, nullptr);
+}
+
 bool hook_rn_scripts(MonoImage *image) {
   MonoClass *klass = nullptr;
+  uint64_t run = 0, log = 0;
 
   adopt_or_release_apps();
 
-  for (const char *name : {"JSJavaScriptExecutor", "JSCJavaScriptExecutor"}) {
-    klass =
-        image ? mono_class_from_name(image, kExecutorNamespace, name) : nullptr;
-
-    if (klass)
-      break;
-  }
-
-  if (!klass) {
-    hen_log(FAIL, "[Folders] No JavaScript executor class in %s",
-            kExecutorNamespace);
+  // Check both entries before installing either detour. In particular a
+  // transient ConsoleLog query failure must not leave RunScript attached.
+  if (!resolve_script_targets(image, &klass, &run, &log))
     return false;
-  }
-
-  uint64_t run = get_address_of_method(image, klass, "RunScript", 1);
-  if (!kfchen_broker_target_clean(run)) {
-    hen_log(ERROR, "[KFCHen broker] RunScript already hooked or has an "
-                   "unsupported entry; load KFCHen before other ShellUI ELFs");
-    return false;
-  }
   void *run_tramp =
       run ? detour_function(run, (void *)&run_script_detour) : nullptr;
 
@@ -648,30 +688,13 @@ bool hook_rn_scripts(MonoImage *image) {
   RunScript_orig = reinterpret_cast<decltype(RunScript_orig)>(run_tramp);
   kfchen_broker_set_run_target(run, (uint64_t)&run_script_detour);
 
-  uint64_t log = get_address_of_method(image, klass, "ConsoleLog", 4);
-  KFCHenTargetProbe log_probe{};
-  const bool log_clean = kfchen_broker_target_clean(log, &log_probe);
-  if (!log_clean) {
-    char entry[33]{};
-    kfchen_format_target_entry(log_probe, entry);
-    hen_log(WARN,
-            "[KFCHen broker] ConsoleLog preflight reason=%s "
-            "entry16=%s",
-            kfchen_target_entry_reason_name(log_probe.reason), entry);
+  void *log_tramp = detour_function(log, (void *)&console_log_detour);
+  if (!log_tramp) {
+    hen_log(ERROR, "[KFCHen broker] ConsoleLog could not be detoured");
+    return false;
   }
-  void *log_tramp =
-      log_clean ? detour_function(log, (void *)&console_log_detour) : nullptr;
-
-  if (log_tramp) {
-    ConsoleLog_orig = reinterpret_cast<decltype(ConsoleLog_orig)>(log_tramp);
-    kfchen_broker_set_console_target(log, (uint64_t)&console_log_detour);
-  } else
-    hen_log(WARN,
-            "[KFCHen broker] ConsoleLog %s; shared Store action bridge "
-            "cannot be published",
-            log ? (log_clean ? "could not be detoured"
-                             : "already hooked or has an unsupported entry")
-                : "was not found on the executor");
+  ConsoleLog_orig = reinterpret_cast<decltype(ConsoleLog_orig)>(log_tramp);
+  kfchen_broker_set_console_target(log, (uint64_t)&console_log_detour);
 
   hen_log(INFO,
           "[Folders] Script hooks are on %s: RunScript at 0x%lx, ConsoleLog "

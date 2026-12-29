@@ -24,6 +24,7 @@ along with this program; see the file COPYING. If not, see
 struct MonoImage;
 
 bool hook_rn_scripts(MonoImage *image);
+bool preflight_rn_scripts(MonoImage *image);
 bool home_folders_active();
 bool rn_scripts_adopted();
 

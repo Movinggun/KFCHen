@@ -26,8 +26,49 @@ enum class KFCHenTargetEntryReason : uint8_t {
 struct KFCHenTargetProbe {
   KFCHenTargetEntryReason reason = KFCHenTargetEntryReason::missing_method;
   bool entry_valid = false;
+  int first_protection = -1;
+  int last_protection = -1;
   uint8_t entry[16]{};
 };
+
+inline bool kfchen_target_probe_retryable(KFCHenTargetEntryReason reason) {
+  return reason == KFCHenTargetEntryReason::missing_method ||
+         reason == KFCHenTargetEntryReason::protection_failed ||
+         reason == KFCHenTargetEntryReason::copyout_failed;
+}
+
+// Resolve again after a transient JIT or memory-query failure. An occupied,
+// non-executable, or otherwise unsupported entry is never retried or hooked.
+template <typename Resolve, typename Check, typename Wait>
+bool kfchen_probe_target_bounded(Resolve resolve, Check check, Wait wait,
+                                 unsigned max_attempts, uint64_t *method,
+                                 KFCHenTargetProbe *probe,
+                                 unsigned *attempts = nullptr) {
+  if (method)
+    *method = 0;
+  if (probe)
+    *probe = {};
+  if (attempts)
+    *attempts = 0;
+  for (unsigned attempt = 0; attempt < max_attempts; ++attempt) {
+    const uint64_t candidate = resolve();
+    KFCHenTargetProbe current{};
+    const bool clean = check(candidate, &current);
+    if (method)
+      *method = candidate;
+    if (probe)
+      *probe = current;
+    if (attempts)
+      *attempts = attempt + 1;
+    if (clean)
+      return true;
+    if (!kfchen_target_probe_retryable(current.reason))
+      return false;
+    if (attempt + 1 < max_attempts)
+      wait();
+  }
+  return false;
+}
 
 inline KFCHenTargetEntryReason
 kfchen_classify_target_entry(const uint8_t (&code)[16]) {
@@ -62,7 +103,7 @@ kfchen_target_entry_reason_name(KFCHenTargetEntryReason reason) {
   case KFCHenTargetEntryReason::missing_method:
     return "missing_method";
   case KFCHenTargetEntryReason::protection_failed:
-    return "unmapped_or_protection_failed";
+    return "protection_unavailable";
   case KFCHenTargetEntryReason::non_executable:
     return "non_executable";
   case KFCHenTargetEntryReason::copyout_failed:
