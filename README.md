@@ -51,18 +51,22 @@ for the small KFCHen patch set and the single-command upstream update.
 The upstream project documentation follows below; its PS4 instructions refer
 to nexHEN rather than a KFCHen PS4 release.
 
-## Highlights
+## Upstream nexHEN highlights
 
 - **One HEN for PS4 and PS5**, with the same toolbox and settings on both.
 - **Plugins load before the game runs**, so start-up and menu patches work too. Pick them per game from the toolbox, no ini editing.
 - **A native toolbox** in Settings and the quick menu: payloads, plugins, cheats and patches, a package installer, a game overlay and more.
 - **Folders on the PS5 home screen.**
 - **Drop-in for other HENs**: their ports, plugins, cheats and folders keep working.
-- **No reboots to recover**: reload ShellUI or restart nexHEN from the toolbox.
+- **ShellUI reload and HEN restart tools** are available upstream. After a Store ELF registers with KFCHen's ShellUI broker, use **Restart PS5** before loading a newer HEN build.
 
 Everything else is in [features](docs/features.md).
 
-## Getting started
+## Upstream getting started
+
+The firmware table below describes upstream nexHEN's general scope. KFCHen
+publishes PS5 builds only; Store broker compatibility requires live validation
+on each firmware and loader combination.
 
 | Console | Firmware |
 | --- | --- |
