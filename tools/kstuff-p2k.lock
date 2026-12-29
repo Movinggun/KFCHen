@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Provenance: https://github.com/Pharaoh2k/kstuff-ng-p2k/releases/tag/v1.06-p2k.3
+KSTUFF_NG_REPO=Pharaoh2k/kstuff-ng-p2k
+KSTUFF_NG_TAG=v1.06-p2k.3
+KSTUFF_NG_ASSET=kstuff-ng-p2k-1.06.3.elf
+KSTUFF_NG_SHA256=1d159290460f1701d7f35a5871ed5e28db05f7d7f0705471a773aa7a2da05a3d

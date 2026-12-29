@@ -30,6 +30,7 @@ along with this program; see the file COPYING. If not, see
 #include "folders.h"
 #include "funcs.h"
 #include "helpers.h"
+#include "kfchen_hook_broker_internal.h"
 #include "nav_patch.h"
 #include "overlay.h"
 #include "shellui_hooks.h"
@@ -130,6 +131,10 @@ std::string short_version(const char *full) {
 
 int main() {
   hen_tmp_prepare();
+  // Close the previous image's broker before its hooks are restored and its
+  // text is unmapped. If a callback cannot quiesce, leave that image intact.
+  if (!kfchen_broker_prepare())
+    return 1;
   kill_threads();
   register_thread(pthread_self());
   restore_hooks();
@@ -184,6 +189,7 @@ int main() {
 
   if (!detour_mono_methods()) {
     hen_log(ERROR, "[Mono] Could not install the hooks, exiting");
+    restore_hooks();
     return 1;
   }
 
@@ -192,6 +198,7 @@ int main() {
 
   if (!LayerManager) {
     hen_log(ERROR, "[ShellUI] No LayerManager class, exiting");
+    restore_hooks();
     return 1;
   }
 
@@ -201,6 +208,7 @@ int main() {
   if (!FindContainerSceneByPath) {
     hen_log(ERROR, "[ShellUI] No LayerManager.FindContainerSceneByPath, "
                    "exiting");
+    restore_hooks();
     return 1;
   }
 
@@ -217,6 +225,7 @@ int main() {
 
   if (exception) {
     hen_log(ERROR, "[ShellUI] Looking up the Game scene threw, exiting");
+    restore_hooks();
     return 1;
   }
 
@@ -225,6 +234,7 @@ int main() {
 
   if (!rootWidget) {
     hen_log(ERROR, "[ShellUI] The Game scene has no root widget, exiting");
+    restore_hooks();
     return 1;
   }
 
@@ -251,6 +261,13 @@ int main() {
               sce_error(sent).c_str());
     else
       touch_file(WELCOME_MARKER);
+  }
+
+  if (!kfchen_broker_publish()) {
+    hen_log(ERROR, "[KFCHen broker] Both shared hooks were not installed; "
+                   "other ShellUI clients must remain disarmed");
+    restore_hooks();
+    return 1;
   }
 
   touch_file(SHELLUI_READY_MARKER);

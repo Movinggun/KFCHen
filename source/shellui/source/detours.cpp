@@ -31,6 +31,7 @@ along with this program; see the file COPYING. If not, see
 #include "folders.h"
 #include "funcs.h"
 #include "helpers.h"
+#include "kfchen_hook_broker_internal.h"
 #include "nav_patch.h"
 #include "overlay.h"
 #include "shellui_hooks.h"
@@ -333,10 +334,18 @@ bool detour_mono_methods() {
   hook_title_id_setting();
   watch_debug_notifications();
 
+  const uint64_t update_method = get_address_of_method(
+      pui_img, "Sce.PlayStation.PUI", "Application", "Update", 0);
+  if (!kfchen_broker_target_clean(update_method)) {
+    hen_log(ERROR, "[KFCHen broker] PUI.Application.Update already hooked or "
+                   "has an unsupported entry; load KFCHen first");
+    return false;
+  }
   if (!detour_mono_method(pui_img, "Sce.PlayStation.PUI", "Application",
                           "Update", 0, OnRender_orig,
                           (void *)&on_render_detour))
     return false;
+  kfchen_broker_set_update_target(update_method, (uint64_t)&on_render_detour);
 
   return true;
 }

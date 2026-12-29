@@ -52,7 +52,9 @@ log_progress() { log_step INFO "" "$1" "$CYAN"; }
 DEPS="$ROOT/assets/deps"
 DEPS_HOST="${DEPS_HOST:-https://github.com}"
 JSON_RELEASES="https://github.com/nlohmann/json/releases"
-KSTUFF_NG_REPO="EchoStretch/kstuff-ng"
+# The PS5 bundle is pinned to Pharaoh2k's verified release in this fork.
+# shellcheck source=kstuff-p2k.lock
+source "$ROOT/tools/kstuff-p2k.lock"
 
 HOST_STATE=""
 REMOTE_HEAD=""
@@ -507,7 +509,7 @@ prerequisites_ps5() {
     build_elfldr ps5 build/ps5/elfldr_nxg-ps5.elf:elfldr-ps5.elf &&
         build_services ps5 &&
         build_service rnps-dumper Makefile bin/rnps-dumper-ps5.elf &&
-        FORCE=0 fetch_release "$KSTUFF_NG_REPO" kstuff.elf "$ASSET_DIR/kstuff-ng.elf" &&
+        bash "$ROOT/tools/fetch-kstuff-p2k.sh" "$ASSET_DIR/kstuff-ng.elf" &&
         require_assets elfldr-ps5.elf ftpsrv.elf klogsrv.elf websrv.elf shsrv.elf rpcsrv.elf gdbsrv.elf \
             rnps-dumper.elf kstuff-ng.elf
 }

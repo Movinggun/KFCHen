@@ -33,6 +33,8 @@ along with this program; see the file COPYING. If not, see
 #include "funcs.h"
 #include "helpers.h"
 #include "hooks_internal.h"
+#include "kfchen_hook_broker_internal.h"
+#include "kfchen_update_dispatch.hpp"
 #include "nav_patch.h"
 #include "overlay.h"
 #include "shellui_hooks.h"
@@ -344,6 +346,16 @@ static void poll_hint_buttons() {
   queue_page_refresh(page, key);
 }
 
+static void render_original_and_notify(MonoObject *instance) {
+  if (!kfchen_broker_has_update_subscribers()) {
+    OnRender_orig(instance);
+    kfchen_broker_heartbeat();
+    return;
+  }
+  KFCHenRenderAfterOriginal<MonoRoot>(instance, OnRender_orig,
+                                      kfchen_broker_after_update);
+}
+
 void on_render_detour(MonoObject *Instance) {
   if (!OnRender_orig)
     return;
@@ -372,7 +384,7 @@ void on_render_detour(MonoObject *Instance) {
   }
 
   if (!Game)
-    return OnRender_orig(Instance);
+    return render_original_and_notify(Instance);
 
   run_pending_app_reloads();
 
@@ -384,14 +396,14 @@ void on_render_detour(MonoObject *Instance) {
     if (game_overlay_settling())
       update_game_overlay();
 
-    return OnRender_orig(Instance);
+    return render_original_and_notify(Instance);
   }
 
   update_game_overlay();
   update_info_panel(overlay_settings().options & SHELLUI_OPTION_OVERLAY);
 
   wait = 60;
-  OnRender_orig(Instance);
+  render_original_and_notify(Instance);
 }
 
 #endif

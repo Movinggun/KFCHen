@@ -33,19 +33,11 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - console: ps4
-            platform: PS4
-            sdk_var: PS4_PAYLOAD_SDK
-            files: |
-              output/nexHEN-PS4.elf
-              output/payload.bin
-          - console: ps5
-            platform: PS5
-            sdk_var: PS5_PAYLOAD_SDK
-            files: |
-              output/nexHEN-PS5.elf
+      # KFCHen builds PS5 only; the upstream release branch keeps both jobs.
+      matrix: >-
+        ${{ fromJSON(github.ref_name == 'kfchen' &&
+        '{"include":[{"console":"ps5","platform":"PS5","sdk_var":"PS5_PAYLOAD_SDK","files":"output/nexHEN-PS5.elf"}]}' ||
+        '{"include":[{"console":"ps4","platform":"PS4","sdk_var":"PS4_PAYLOAD_SDK","files":"output/nexHEN-PS4.elf\noutput/payload.bin"},{"console":"ps5","platform":"PS5","sdk_var":"PS5_PAYLOAD_SDK","files":"output/nexHEN-PS5.elf"}]}') }}
     steps:
       - name: Checkout nexHEN
         uses: actions/checkout@v5
@@ -69,8 +61,7 @@ jobs:
             for repo in $(grep -ohE 'ps-payload-dev/[A-Za-z0-9_-]+' tools/prerequisites.sh .gitmodules | sort -u); do
               git ls-remote "https://github.com/$repo.git" HEAD
             done
-            gh release view -R EchoStretch/kstuff-ng --json tagName -q .tagName
-            cat tools/prerequisites.sh tools/deps.mk tools/hde64.patch
+            cat tools/kstuff-p2k.lock tools/prerequisites.sh tools/fetch-kstuff-p2k.sh tools/deps.mk tools/hde64.patch
           } | sha256sum | cut -c1-16)"
           echo "sdk=sdk-$sdk" >> "$GITHUB_OUTPUT"
           echo "deps=deps-$sdk-$deps" >> "$GITHUB_OUTPUT"
@@ -151,22 +142,18 @@ jobs:
             output/${{ matrix.platform }}/prerequisites
           key: ${{ steps.keys.outputs.deps }}
 
-      - name: Fetch kstuff-ng
-        if: matrix.console == 'ps5'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p assets/PS5
-          gh release download -R EchoStretch/kstuff-ng -p kstuff.elf -O assets/PS5/kstuff-ng.elf --clobber
-
       - name: Build
         run: ./source/build_project.sh ${{ matrix.console }} --no-color < /dev/null
+
+      - name: Name KFCHen PS5 build
+        if: github.ref_name == 'kfchen' && matrix.console == 'ps5'
+        run: cp output/nexHEN-PS5.elf output/KFCHen-PS5.elf
 
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
-          name: nexHEN-${{ matrix.platform }}
-          path: ${{ matrix.files }}
+          name: ${{ github.ref_name == 'kfchen' && 'KFCHen-PS5' || format('nexHEN-{0}', matrix.platform) }}
+          path: ${{ github.ref_name == 'kfchen' && 'output/KFCHen-PS5.elf' || matrix.files }}
           if-no-files-found: error
 
       - name: Upload logs

@@ -20,20 +20,16 @@ along with this program; see the file COPYING. If not, see
   <img src="source/bootstrapper/assets/images/icons/logo.png" alt="nexHEN logo" width="180">
 </p>
 
-<h1 align="center">nexHEN</h1>
+<h1 align="center">KFCHen</h1>
 
 <p align="center">
-  One homebrew enabler for PS4 and PS5: a native toolbox, instant plugins and everything else you need, on both consoles.
+  A PS5 fork of <a href="https://github.com/ItsJokerZz/nexHEN">nexHEN</a> with shared ShellUI hooks for the KFC Store ELF.
 </p>
 
 <p align="center">
-  <a href="https://github.com/ItsJokerZz/nexHEN/releases/latest"><img src="https://img.shields.io/github/v/release/ItsJokerZz/nexHEN?include_prereleases&style=flat-square&label=version&color=8957e5" alt="Latest version"></a>
-  <a href="https://github.com/ItsJokerZz/nexHEN/releases"><img src="https://img.shields.io/github/downloads/ItsJokerZz/nexHEN/total?style=flat-square&label=downloads&color=2ea44f" alt="Downloads"></a>
-  <a href="https://github.com/ItsJokerZz/nexHEN/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ItsJokerZz/nexHEN/build.yml?branch=release&style=flat-square&label=build" alt="Build status"></a>
-  <img src="https://img.shields.io/badge/PS4-003791?style=flat-square" alt="PS4">
+  <a href="https://github.com/Movinggun/KFCHen/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Movinggun/KFCHen/build.yml?branch=kfchen&style=flat-square&label=PS5%20build" alt="KFCHen PS5 build status"></a>
   <img src="https://img.shields.io/badge/PS5-0070d1?style=flat-square" alt="PS5">
   <a href="LICENSE"><img src="https://img.shields.io/badge/GPLv3%2B-d73a49?style=flat-square" alt="License: GPLv3+"></a>
-  <a href="https://discord.gg/RjG4Whf"><img src="https://img.shields.io/badge/Discord-5865f2?style=flat-square&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
 <p align="center">
@@ -45,6 +41,15 @@ along with this program; see the file COPYING. If not, see
 </p>
 
 ---
+
+**KFCHen publishes PS5 builds only.** It keeps nexHEN's `/data/nexHEN`
+settings and service paths so existing setups continue to work. The source
+remains under the upstream GPL-3.0-or-later license, with the original nexHEN
+history and attribution preserved. See [the fork and update workflow](docs/kfchen-upstream.md)
+for the small KFCHen patch set and the single-command upstream update.
+
+The upstream project documentation follows below; its PS4 instructions refer
+to nexHEN rather than a KFCHen PS4 release.
 
 ## Highlights
 

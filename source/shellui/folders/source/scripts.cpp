@@ -31,6 +31,7 @@ along with this program; see the file COPYING. If not, see
 #include "folders.h"
 #include "funcs.h"
 #include "helpers.h"
+#include "kfchen_hook_broker_internal.h"
 #include "nav_patch.h"
 #include "shellui_hooks.h"
 #include "utilities.h"
@@ -327,7 +328,7 @@ void run_script_detour(MonoObject *executor, MonoObject *bundle) {
                  EMBEDDED_SCRIPT(capture).c_str(), "nexhen://capture.js");
   }
 
-  RunScript_orig(executor, bundle);
+  kfchen_broker_run_script(executor, bundle, RunScript_orig);
 
   if (!executor)
     return;
@@ -621,6 +622,11 @@ bool hook_rn_scripts(MonoImage *image) {
   }
 
   uint64_t run = get_address_of_method(image, klass, "RunScript", 1);
+  if (!kfchen_broker_target_clean(run)) {
+    hen_log(ERROR, "[KFCHen broker] RunScript already hooked or has an "
+                   "unsupported entry; load KFCHen before other ShellUI ELFs");
+    return false;
+  }
   void *run_tramp =
       run ? detour_function(run, (void *)&run_script_detour) : nullptr;
 
@@ -631,6 +637,7 @@ bool hook_rn_scripts(MonoImage *image) {
   }
 
   RunScript_orig = reinterpret_cast<decltype(RunScript_orig)>(run_tramp);
+  kfchen_broker_set_run_target(run, (uint64_t)&run_script_detour);
 
   uint64_t log = get_address_of_method(image, klass, "ConsoleLog", 4);
   void *log_tramp =
