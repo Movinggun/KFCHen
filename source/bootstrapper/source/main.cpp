@@ -594,6 +594,7 @@ int main() {
 
 #ifdef __PROSPERO__
 
+#include "../headers/kstuff_bootstrap_guard.hpp"
 #include <sys/uio.h>
 
 extern "C" {
@@ -783,6 +784,17 @@ static bool kernel_patched() {
   return sceKernelMprotect(probe, sizeof(probe), 0x7) >= 0;
 }
 
+static bool kstuff_process_running() {
+  // A bundled kstuff-ng load keeps its own process name. Treat it like the
+  // optional kstuff.elf override so a later bootstrap never starts a second
+  // kernel patcher while the first is still resident.
+  return kfchen_kstuff_process_running(find_proc_by_name);
+}
+
+static bool wait_for_kernel_patches() {
+  return kfchen_wait_for_kernel_patches(kernel_patched, [] { sleep(1); }, 10);
+}
+
 // Match the verified firmware dispatch table in the pinned Pharaoh2k build.
 static const uint16_t kKstuffNg[] = {
     0x0100, 0x0101, 0x0102, 0x0105, 0x0110, 0x0111, 0x0112, 0x0113, 0x0114,
@@ -804,7 +816,7 @@ static bool kstuff_supports(uint32_t fw) {
   return false;
 }
 
-static void load_kstuff() {
+static bool load_kstuff() {
   uint32_t firmware = kernel_get_fw_version() >> 16;
   std::vector<uint8_t> custom;
 
@@ -818,7 +830,7 @@ static void load_kstuff() {
   } else if (!kstuff_supports(firmware)) {
     hen_log(ERROR, "[Boot] Firmware %x.%02x is not supported by kstuff-ng",
             firmware >> 8, firmware & 0xff);
-    return;
+    return false;
   } else {
     hen_log(INFO, "[Boot] Firmware %x.%02x, using kstuff-ng", firmware >> 8,
             firmware & 0xff);
@@ -828,17 +840,14 @@ static void load_kstuff() {
       hen_log(ERROR, "[Kstuff] kstuff-ng.elf could not be started");
   }
 
-  for (int i = 1; i <= 10; ++i) {
-    sleep(1);
-
-    if (kernel_patched()) {
-      hen_log(PASS, "[Boot] Kernel patches are active");
-      return;
-    }
+  if (wait_for_kernel_patches()) {
+    hen_log(PASS, "[Boot] Kernel patches are active");
+    return true;
   }
 
   hen_log(ERROR, "[Boot] Kernel patches are not active 10 seconds after "
                  "kstuff was started");
+  return false;
 }
 
 static const struct {
@@ -1060,19 +1069,29 @@ int main() {
   }
 
   if (!path_exists(SYS_TMP "kstuff_done")) {
-    bool handled = true;
-
-    if (!kernel_patched() && find_proc_by_name("kstuff.elf") <= 0) {
-      load_kstuff();
-
-      handled = find_proc_by_name("kstuff.elf") > 0 || kernel_patched();
+    bool patches_active = kernel_patched();
+    if (!patches_active) {
+      if (kstuff_process_running()) {
+        hen_log(INFO, "[Boot] An existing kstuff process is still running; "
+                      "waiting for kernel patches instead of loading it again");
+        patches_active = wait_for_kernel_patches();
+      } else {
+        patches_active = load_kstuff();
+      }
     }
 
-    if (handled)
+    if (patches_active)
       touch_file(SYS_TMP "kstuff_done");
-    else
+    else {
       hen_log(ERROR,
-              "[Boot] kstuff-ng did not start; the next load tries again");
+              "[Boot] Kernel patches are not active; completion marker "
+              "left unset, aborting startup");
+      return 1;
+    }
+  } else if (!kernel_patched()) {
+    hen_log(ERROR, "[Boot] kstuff completion marker exists but kernel "
+                   "patches are inactive; aborting startup");
+    return 1;
   } else {
     hen_log(INFO, "[Boot] kstuff was handled by an earlier load; skipping it");
   }
