@@ -42,8 +42,12 @@ messages continue through the original handler. The broker descriptor uses
 ABI 2. Its rendezvous filename retains `.v1` so a new build detects and
 refuses to unload a live ABI 1 image in the same ShellUI process.
 The broker path is under `/system_tmp/KFCHen`, while existing nexHEN data
-paths remain untouched. The broker and Store integration must be validated
-on a PS5 before claiming full simultaneous compatibility.
+paths remain untouched. The broker and ABI 2 Store client ran together on a
+PS5 with firmware 13.20: Latest/Browse, game detail, typed Search, Cart/Back,
+and Install availability worked on the original Store. The Install action was
+not pressed in this coexistence check. Other firmwares and loader combinations
+still need a live check; the Store client was tested separately with another
+HEN on 10.20 and 14.42.
 After a Store ELF has registered with KFCHen, apply a newer KFCHen build with
 **Restart PS5**. A second injection into that live ShellUI process is refused
 so its existing Store callbacks remain mapped and usable until restart.

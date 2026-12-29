@@ -48,6 +48,11 @@ remains under the upstream GPL-3.0-or-later license, with the original nexHEN
 history and attribution preserved. See [the fork and update workflow](docs/kfchen-upstream.md)
 for the small KFCHen patch set and the single-command upstream update.
 
+The paired KFCHen and KFC Store client was live checked on PS5 **13.20**:
+Latest/Browse, game detail, typed Search, Cart/Back, and Install availability
+worked with the bundled Pharaoh2k kstuff. A download was not started in that
+coexistence check. KFCHen has not yet been live checked on other firmwares.
+
 The upstream project documentation follows below; its PS4 instructions refer
 to nexHEN rather than a KFCHen PS4 release.
 
