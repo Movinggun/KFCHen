@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "kfchen_target_preflight.hpp"
 #include <stdint.h>
 
 #ifdef __PROSPERO__
@@ -14,7 +15,8 @@ void kfchen_broker_set_run_target(uint64_t method, uint64_t detour);
 void kfchen_broker_set_update_target(uint64_t method, uint64_t detour);
 void kfchen_broker_set_console_target(uint64_t method, uint64_t detour);
 bool kfchen_broker_publish();
-bool kfchen_broker_target_clean(uint64_t method);
+bool kfchen_broker_target_clean(uint64_t method,
+                                KFCHenTargetProbe *probe = nullptr);
 void kfchen_broker_run_script(MonoObject *executor, MonoObject *bundle,
                               void (*original)(MonoObject *, MonoObject *));
 void kfchen_broker_console_log(

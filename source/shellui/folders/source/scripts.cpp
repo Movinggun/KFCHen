@@ -649,9 +649,18 @@ bool hook_rn_scripts(MonoImage *image) {
   kfchen_broker_set_run_target(run, (uint64_t)&run_script_detour);
 
   uint64_t log = get_address_of_method(image, klass, "ConsoleLog", 4);
-  const bool log_clean = kfchen_broker_target_clean(log);
-  void *log_tramp = log_clean
-      ? detour_function(log, (void *)&console_log_detour) : nullptr;
+  KFCHenTargetProbe log_probe{};
+  const bool log_clean = kfchen_broker_target_clean(log, &log_probe);
+  if (!log_clean) {
+    char entry[33]{};
+    kfchen_format_target_entry(log_probe, entry);
+    hen_log(WARN,
+            "[KFCHen broker] ConsoleLog preflight reason=%s "
+            "entry16=%s",
+            kfchen_target_entry_reason_name(log_probe.reason), entry);
+  }
+  void *log_tramp =
+      log_clean ? detour_function(log, (void *)&console_log_detour) : nullptr;
 
   if (log_tramp) {
     ConsoleLog_orig = reinterpret_cast<decltype(ConsoleLog_orig)>(log_tramp);
@@ -660,9 +669,9 @@ bool hook_rn_scripts(MonoImage *image) {
     hen_log(WARN,
             "[KFCHen broker] ConsoleLog %s; shared Store action bridge "
             "cannot be published",
-            log ? (log_clean ? "could not be detoured" :
-                  "already hooked or has an unsupported entry") :
-                  "was not found on the executor");
+            log ? (log_clean ? "could not be detoured"
+                             : "already hooked or has an unsupported entry")
+                : "was not found on the executor");
 
   hen_log(INFO,
           "[Folders] Script hooks are on %s: RunScript at 0x%lx, ConsoleLog "

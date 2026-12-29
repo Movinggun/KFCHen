@@ -5,6 +5,7 @@
 #include "kfchen_hook_broker.h"
 #include "kfchen_broker_lifecycle.hpp"
 #include "kfchen_hook_dispatch.hpp"
+#include "kfchen_target_preflight.hpp"
 #include "kfchen_update_dispatch.hpp"
 
 #include <atomic>
@@ -139,6 +140,28 @@ void wait_true(const std::atomic<bool> &flag) {
 } // namespace
 
 int main() {
+  uint8_t entry[16]{0x55, 0x48, 0x89, 0xe5};
+  assert(kfchen_classify_target_entry(entry) == KFCHenTargetEntryReason::clean);
+  entry[0] = 0xe9;
+  assert(kfchen_classify_target_entry(entry) ==
+         KFCHenTargetEntryReason::jump_relative);
+  entry[0] = 0xcc;
+  assert(kfchen_classify_target_entry(entry) ==
+         KFCHenTargetEntryReason::breakpoint);
+  entry[0] = 0x0f;
+  entry[1] = 0x0b;
+  assert(kfchen_classify_target_entry(entry) ==
+         KFCHenTargetEntryReason::invalid_instruction);
+  KFCHenTargetProbe probe{};
+  probe.entry_valid = true;
+  std::memcpy(probe.entry, entry, sizeof(entry));
+  char formatted[33]{};
+  kfchen_format_target_entry(probe, formatted);
+  assert(std::strlen(formatted) == 32);
+  probe.entry_valid = false;
+  kfchen_format_target_entry(probe, formatted);
+  assert(std::strcmp(formatted, "unavailable") == 0);
+
   KFCHenHookDispatch dispatch;
   KFCHenHookSubscriptionV1 hook{};
   hook.abi_version = KFCHEN_HOOK_BROKER_ABI;

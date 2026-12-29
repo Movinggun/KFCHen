@@ -174,27 +174,40 @@ void kfchen_broker_set_console_target(uint64_t method, uint64_t detour) {
   console_detour = detour;
 }
 
-bool kfchen_broker_target_clean(uint64_t method) {
-  if (!method)
+bool kfchen_broker_target_clean(uint64_t method, KFCHenTargetProbe *probe) {
+  if (probe)
+    *probe = {};
+  if (!method) {
+    if (probe)
+      probe->reason = KFCHenTargetEntryReason::missing_method;
     return false;
+  }
   const int protection = kernel_get_vmem_protection(getpid(), method, 16);
-  if (protection < 0 || !(protection & PROT_EXEC))
+  if (protection < 0) {
+    if (probe)
+      probe->reason = KFCHenTargetEntryReason::protection_failed;
     return false;
+  }
+  if (!(protection & PROT_EXEC)) {
+    if (probe)
+      probe->reason = KFCHenTargetEntryReason::non_executable;
+    return false;
+  }
   uint8_t code[16]{};
-  if (kernel_proc_copyout(getpid(), method, code, sizeof(code)) != 0)
+  if (kernel_proc_copyout(getpid(), method, code, sizeof(code)) != 0) {
+    if (probe)
+      probe->reason = KFCHenTargetEntryReason::copyout_failed;
     return false;
-  const bool jump = (code[0] == 0x49 && code[1] == 0xbb &&
-                     code[10] == 0x41 && code[11] == 0xff &&
-                     code[12] == 0xe3) ||
-                    (code[0] == 0xff && code[1] == 0x25) ||
-                    code[0] == 0xe9 || code[0] == 0xeb ||
-                    (code[0] == 0x48 && code[1] == 0xb8 &&
-                     code[10] == 0xff && code[11] == 0xe0) ||
-                    (code[0] == 0x68 && code[5] == 0xc3);
+  }
+  const auto reason = kfchen_classify_target_entry(code);
+  if (probe) {
+    probe->reason = reason;
+    probe->entry_valid = true;
+    memcpy(probe->entry, code, sizeof(code));
+  }
   // Leave the full instruction decoding to nexHEN's detour_function. An
   // uncommon but valid JIT prologue must not be treated as a firmware list.
-  return !jump && code[0] != 0xcc && code[0] != 0 &&
-         !(code[0] == 0x0f && code[1] == 0x0b);
+  return reason == KFCHenTargetEntryReason::clean;
 }
 
 bool kfchen_broker_publish() {
