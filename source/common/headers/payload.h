@@ -65,6 +65,7 @@ inline const service_definition *service_for(int id) {
 struct payload_entry {
   std::string name;
   bool autoload;
+  bool after_shellui_broker = false;
 };
 
 bool entry_auto(const std::vector<payload_entry> &entries,

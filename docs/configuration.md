@@ -207,14 +207,16 @@ Both take `0` Off, `1` Hold Share / Create, `2` Tap Share / Create, and on PS4 a
 
 ## payloads.ini
 
-One payload file name per line, in the order they load at startup. Add `?autoload` to start that payload every time the console boots. Payloads that are not listed load last, in alphabetical order.
+One payload file name per line, in the order they load at startup. Add `?autoload` to start that payload every time the console boots. Payloads that are not listed load last, in alphabetical order. On PS5, add `&after=shellui-broker` to an autoload entry that requires KFCHen's live ShellUI hook broker. KFCHen waits in a separate worker for a matching ShellUI process and an advancing broker heartbeat before starting that payload. If the broker is unavailable after one minute, the dependent payload is skipped for that boot; other autoload payloads are unaffected. PS4 ignores `after=shellui-broker` and loads the payload normally.
 
 ```ini
 ; Load at Startup order
 ftpsrv-custom.elf?autoload
-my-tool.elf?autoload
+my-tool.elf?autoload&after=shellui-broker
 manual-only.elf
 ```
+
+Place the ELF in `/user/data/nexHEN/payloads/` on PS5. The `after` option is preserved if the Toolbox later changes payload order or toggles autoload. Do not also send a broker-dependent ELF from an external autoloader on the same boot.
 
 [Load at Startup](toolbox.md#pages) in the toolbox edits this file.
 

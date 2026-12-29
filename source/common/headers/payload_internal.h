@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include "globals.h"
 #include "log.h"
 #include "payload.h"
+#include "payload_ini_options.hpp"
 #include "process.h"
 #include "system.h"
 #include "system_includes.h"

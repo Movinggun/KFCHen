@@ -190,38 +190,7 @@ bool relay_elf(const uint8_t *data, size_t size) {
 namespace payload_detail {
 
 bool autoload_option(const std::string &options) {
-  bool autoload = false;
-  size_t at = 0;
-
-  while (at < options.size()) {
-    size_t sep = options.find_first_of("&;", at);
-
-    if (sep == std::string::npos)
-      sep = options.size();
-
-    std::string option = options.substr(at, sep - at);
-
-    at = sep + 1;
-
-    std::string name = option;
-    std::string value;
-
-    size_t eq = option.find('=');
-
-    if (eq != std::string::npos) {
-      name = option.substr(0, eq);
-      value = option.substr(eq + 1);
-    }
-
-    if (lower_text(name) == "autoload") {
-      value = lower_text(value);
-      autoload = value.empty() || value == "1" || value == "true" ||
-                 value == "yes" || value == "on" || value == "enable" ||
-                 value == "enabled";
-    }
-  }
-
-  return autoload;
+  return parse_payload_ini_options(options).autoload;
 }
 
 }
@@ -249,7 +218,8 @@ static bool save_payloads(const std::vector<payload_entry> &entries) {
       template_text(_binary_payloads_ini_start, _binary_payloads_ini_end);
 
   for (const payload_entry &entry : entries)
-    text += entry.name + (entry.autoload ? "?autoload" : "") + "\n";
+    text += format_payload_ini_entry(
+        entry.name, {entry.autoload, entry.after_shellui_broker});
 
   return write_asset(PAYLOADS_INI, (const uint8_t *)text.data(), text.size());
 }
@@ -279,11 +249,11 @@ std::vector<payload_entry> payload_entries() {
     if (line.empty())
       continue;
 
-    bool autoload = false;
+    payload_ini_options options;
     size_t query = line.find('?');
 
     if (query != std::string::npos) {
-      autoload = autoload_option(line.substr(query + 1));
+      options = parse_payload_ini_options(line.substr(query + 1));
       line.erase(query);
     }
 
@@ -292,10 +262,14 @@ std::vector<payload_entry> payload_entries() {
     if (line.empty())
       continue;
 
-    if (payload_entry *known = find_entry(entries, line))
-      known->autoload = known->autoload || autoload;
-    else
-      entries.push_back({line, autoload});
+    if (payload_entry *known = find_entry(entries, line)) {
+      known->autoload = known->autoload || options.autoload;
+      known->after_shellui_broker =
+          known->after_shellui_broker || options.after_shellui_broker;
+    } else {
+      entries.push_back({line, options.autoload,
+                         options.after_shellui_broker});
+    }
   }
 
   return entries;
@@ -362,12 +336,15 @@ bool save_order(const std::vector<std::string> &names) {
   for (const std::string &name : names) {
     if (find_entry(ordered, name))
       continue;
-
-    ordered.push_back({name, entry_auto(current, name)});
+    if (payload_entry *entry = find_entry(current, name))
+      ordered.push_back(*entry);
+    else
+      ordered.push_back({name, false});
   }
 
   for (const payload_entry &entry : current)
-    if (entry.autoload && !find_entry(ordered, entry.name))
+    if ((entry.autoload || entry.after_shellui_broker) &&
+        !find_entry(ordered, entry.name))
       ordered.push_back(entry);
 
   return save_payloads(ordered);

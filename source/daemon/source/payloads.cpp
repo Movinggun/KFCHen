@@ -21,6 +21,7 @@ along with this program; see the file COPYING. If not, see
 #include "globals.h"
 #include "log.h"
 #include "payload.h"
+#include "payload_broker_gate.hpp"
 #include "process.h"
 #include "system.h"
 #include "system_includes.h"
@@ -827,7 +828,18 @@ static void remember_autoload(std::string &list, const std::string &name) {
               list.size(), false);
 }
 
-static void autoload() {
+static const payload_entry *autoload_entry(
+    const std::vector<payload_entry> &entries, const std::string &name) {
+  for (const payload_entry &entry : entries)
+    if (entry.name == name)
+      return &entry;
+  return nullptr;
+}
+
+static void autoload(bool after_shellui_broker) {
+#ifdef __ORBIS__
+  (void)after_shellui_broker;
+#endif
   init_payload_ini();
   await_storage_scan();
 
@@ -835,8 +847,13 @@ static void autoload() {
   std::string autoloaded = read_text_file(autoloaded_path);
 
   for (const std::string &name : sort_payloads(payload_files())) {
-    if (!entry_auto(entries, name))
+    const payload_entry *entry = autoload_entry(entries, name);
+    if (!entry || !entry->autoload)
       continue;
+#ifdef __PROSPERO__
+    if (entry->after_shellui_broker != after_shellui_broker)
+      continue;
+#endif
 
     if (autoloaded_since_boot(autoloaded, name)) {
       hen_log(DEBUG,
@@ -871,7 +888,72 @@ static void autoload() {
 
 #ifdef __PROSPERO__
 
-void autoload_payloads() { autoload(); }
+static bool read_shellui_broker(KFCHenHookBrokerV1 &page) {
+  if (!path_exists(SHELLUI_READY_MARKER))
+    return false;
+  const pid_t shellui = find_proc_by_name("SceShellUI");
+  if (shellui <= 0)
+    return false;
+  const int fd = open(KFCHEN_HOOK_BROKER_PATH, O_RDONLY);
+  if (fd < 0)
+    return false;
+  const ssize_t received = read(fd, &page, sizeof(page));
+  close(fd);
+  return received == static_cast<ssize_t>(sizeof(page)) &&
+         payload_shellui_broker_candidate(page, (uint64_t)shellui);
+}
+
+static bool wait_shellui_broker() {
+  KFCHenHookBrokerV1 previous{};
+  bool have_previous = false;
+  // This dependency is explicit and never delays ordinary autoload entries.
+  for (unsigned step = 0; step < kPayloadBrokerWaitSteps; ++step) {
+    KFCHenHookBrokerV1 current{};
+    if (read_shellui_broker(current)) {
+      if (have_previous && payload_shellui_broker_advanced(
+                               previous, current, current.shellui_pid)) {
+        hen_log(PASS,
+                "[Payload] ShellUI broker ready for dependent autoload "
+                "(PID %d, generation %#llx)",
+                (int)current.shellui_pid,
+                (unsigned long long)current.generation);
+        return true;
+      }
+      previous = current;
+      have_previous = true;
+    } else {
+      have_previous = false;
+    }
+    usleep(kPayloadBrokerWaitStepMs * 1000);
+  }
+  hen_log(WARN,
+          "[Payload] ShellUI broker did not become live within %u s; "
+          "dependent payloads were not started",
+          kPayloadBrokerWaitTimeoutMs / 1000);
+  return false;
+}
+
+static void *autoload_after_shellui_broker(void *) {
+  if (wait_shellui_broker())
+    autoload(true);
+  return nullptr;
+}
+
+void autoload_payloads() {
+  autoload(false);
+  const std::vector<payload_entry> entries = payload_entries();
+  const std::vector<std::string> files = payload_files();
+  for (const std::string &name : files) {
+    const payload_entry *entry = autoload_entry(entries, name);
+    if (!entry || !entry->autoload || !entry->after_shellui_broker)
+      continue;
+    if (!spawn_thread(autoload_after_shellui_broker))
+      hen_log(ERROR,
+              "[Payload] Could not start ShellUI broker dependent "
+              "autoload thread");
+    return;
+  }
+}
 
 #endif
 
@@ -890,7 +972,7 @@ void run_pending_autoload() {
   }
 
   if (autoload_pending.exchange(false))
-    autoload();
+    autoload(false);
 }
 
 #endif
