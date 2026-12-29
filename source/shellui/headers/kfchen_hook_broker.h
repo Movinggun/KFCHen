@@ -1,5 +1,5 @@
 /*
- * KFCHen ShellUI hook broker ABI, version 1.
+ * KFCHen ShellUI hook broker ABI, version 2.
  * Copyright (C) 2026 KFCHen contributors.
  * SPDX-License-Identifier: MIT OR GPL-3.0-or-later
  *
@@ -13,7 +13,7 @@
 
 #define KFCHEN_HOOK_BROKER_PATH "/system_tmp/KFCHen/shellui-hook-broker.v1"
 #define KFCHEN_HOOK_BROKER_MAGIC UINT64_C(0x4b464348454e4831)
-#define KFCHEN_HOOK_BROKER_ABI 1u
+#define KFCHEN_HOOK_BROKER_ABI 2u
 #define KFCHEN_HOOK_BROKER_PAGE_SIZE 4096u
 #define KFCHEN_HOOK_BROKER_CLOSING (UINT64_C(1) << 63)
 #define KFCHEN_HOOK_BROKER_LEASE_MASK (KFCHEN_HOOK_BROKER_CLOSING - 1u)
@@ -29,6 +29,14 @@ typedef void (*KFCHenRunAroundV1)(void *user, void *executor, void *bundle,
                                   KFCHenRunNextV1 next,
                                   void *next_context);
 typedef void (*KFCHenUpdateAfterV1)(void *user, void *application);
+typedef void (*KFCHenConsoleNextV2)(void *next_context, void *message,
+                                    int level, void *error, void *userarg);
+/* Return 1 only when this callback consumed the message without next().
+ * Returning 0 without next() forwards to the next handler automatically. */
+typedef int (*KFCHenConsoleAroundV2)(void *user, void *message, int level,
+                                     void *error, void *userarg,
+                                     KFCHenConsoleNextV2 next,
+                                     void *next_context);
 
 typedef struct KFCHenHookSubscriptionV1 {
   uint32_t abi_version;
@@ -36,6 +44,7 @@ typedef struct KFCHenHookSubscriptionV1 {
   KFCHenRunAroundV1 around_run_script;
   KFCHenUpdateAfterV1 after_application_update;
   void *user;
+  KFCHenConsoleAroundV2 around_console_log;
 } KFCHenHookSubscriptionV1;
 
 /* Return zero on success. Registration of both callbacks is atomic. */
@@ -63,7 +72,9 @@ typedef struct KFCHenHookBrokerV1 {
   uint64_t application_update_detour;
   KFCHenRegisterHooksV1 register_hooks;
   KFCHenUnregisterHooksV1 unregister_hooks;
-  uint64_t reserved[8];
+  uint64_t console_log_method;
+  uint64_t console_log_detour;
+  uint64_t reserved[6];
 } KFCHenHookBrokerV1;
 
 /* The descriptor is a file-backed, shared mapping. A client must hold a

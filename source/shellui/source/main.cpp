@@ -264,7 +264,7 @@ int main() {
   }
 
   if (!kfchen_broker_publish()) {
-    hen_log(ERROR, "[KFCHen broker] Both shared hooks were not installed; "
+    hen_log(ERROR, "[KFCHen broker] Shared hooks were not all installed; "
                    "other ShellUI clients must remain disarmed");
     restore_hooks();
     return 1;

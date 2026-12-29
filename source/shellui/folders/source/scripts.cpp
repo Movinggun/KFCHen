@@ -523,8 +523,8 @@ void note_quick_menu_slot(const std::string &text) {
             sce_error(result).c_str());
 }
 
-void console_log_detour(MonoString *message, int level, void *error,
-                        void *userarg) {
+void console_log_handler(MonoString *message, int level, void *error,
+                         void *userarg) {
   if (message && mono_string_length(message) >= (int)sizeof(kLogTag)) {
     std::string text = Mono_to_String(message);
 
@@ -575,6 +575,15 @@ void console_log_detour(MonoString *message, int level, void *error,
   }
 
   ConsoleLog_orig(message, level, error, userarg);
+}
+
+void console_log_detour(MonoString *message, int level, void *error,
+                        void *userarg) {
+  // External callbacks see the message before nexHEN's folder parser. A
+  // consumed Store marker stays private; every forwarded folder marker still
+  // reaches the original nexHEN handler exactly once.
+  kfchen_broker_console_log(message, level, error, userarg,
+                            console_log_handler);
 }
 }
 
@@ -640,16 +649,20 @@ bool hook_rn_scripts(MonoImage *image) {
   kfchen_broker_set_run_target(run, (uint64_t)&run_script_detour);
 
   uint64_t log = get_address_of_method(image, klass, "ConsoleLog", 4);
-  void *log_tramp =
-      log ? detour_function(log, (void *)&console_log_detour) : nullptr;
+  const bool log_clean = kfchen_broker_target_clean(log);
+  void *log_tramp = log_clean
+      ? detour_function(log, (void *)&console_log_detour) : nullptr;
 
-  if (log_tramp)
+  if (log_tramp) {
     ConsoleLog_orig = reinterpret_cast<decltype(ConsoleLog_orig)>(log_tramp);
-  else
+    kfchen_broker_set_console_target(log, (uint64_t)&console_log_detour);
+  } else
     hen_log(WARN,
-            "[Folders] ConsoleLog %s, folder messages from the home screen "
-            "will not arrive",
-            log ? "could not be detoured" : "was not found on the executor");
+            "[KFCHen broker] ConsoleLog %s; shared Store action bridge "
+            "cannot be published",
+            log ? (log_clean ? "could not be detoured" :
+                  "already hooked or has an unsupported entry") :
+                  "was not found on the executor");
 
   hen_log(INFO,
           "[Folders] Script hooks are on %s: RunScript at 0x%lx, ConsoleLog "

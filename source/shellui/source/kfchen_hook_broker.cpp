@@ -21,6 +21,7 @@ KFCHenHookDispatch subscribers;
 uint64_t generation = 0;
 uint64_t run_method = 0, run_detour = 0;
 uint64_t update_method = 0, update_detour = 0;
+uint64_t console_method = 0, console_detour = 0;
 
 uint64_t make_generation(uint64_t previous) {
   timespec realtime{}, monotonic{};
@@ -99,10 +100,16 @@ bool close_previous(KFCHenHookBrokerV1 *mapped) {
 }
 
 using NativeRun = void (*)(MonoObject *, MonoObject *);
+using NativeConsole = void (*)(MonoString *, int, void *, void *);
 void call_original(void *context, void *executor, void *bundle) {
   auto *original = static_cast<NativeRun *>(context);
   (*original)(static_cast<MonoObject *>(executor),
               static_cast<MonoObject *>(bundle));
+}
+void call_console_original(void *context, void *message, int level,
+                           void *error, void *userarg) {
+  auto *original = static_cast<NativeConsole *>(context);
+  (*original)(static_cast<MonoString *>(message), level, error, userarg);
 }
 } // namespace
 
@@ -162,6 +169,11 @@ void kfchen_broker_set_update_target(uint64_t method, uint64_t detour) {
   update_detour = detour;
 }
 
+void kfchen_broker_set_console_target(uint64_t method, uint64_t detour) {
+  console_method = method;
+  console_detour = detour;
+}
+
 bool kfchen_broker_target_clean(uint64_t method) {
   if (!method)
     return false;
@@ -186,16 +198,20 @@ bool kfchen_broker_target_clean(uint64_t method) {
 }
 
 bool kfchen_broker_publish() {
-  if (!page || !run_method || !run_detour || !update_method || !update_detour)
+  if (!page || !run_method || !run_detour || !update_method || !update_detour ||
+      !console_method || !console_detour)
     return false;
   page->run_script_method = run_method;
   page->application_update_method = update_method;
   page->run_script_detour = run_detour;
   page->application_update_detour = update_detour;
+  page->console_log_method = console_method;
+  page->console_log_detour = console_detour;
   page->register_hooks = register_hooks;
   page->unregister_hooks = unregister_hooks;
   __atomic_store_n(&page->lease_state, 0, __ATOMIC_RELEASE);
-  hen_log(INFO, "[KFCHen broker] ShellUI hooks ready, generation 0x%lx",
+  hen_log(INFO, "[KFCHen broker] RunScript, Update and ConsoleLog ready, "
+                "generation 0x%lx",
           (unsigned long)generation);
   return true;
 }
@@ -211,6 +227,21 @@ void kfchen_broker_run_script(
   }
   NativeRun native_original = original;
   subscribers.run(executor, bundle, call_original, &native_original);
+  release_page();
+}
+
+void kfchen_broker_console_log(
+    MonoString *message, int level, void *error, void *userarg,
+    void (*original)(MonoString *, int, void *, void *)) {
+  if (!original)
+    return;
+  if (!acquire_page()) {
+    original(message, level, error, userarg);
+    return;
+  }
+  NativeConsole native_original = original;
+  subscribers.console_log(message, level, error, userarg,
+                          call_console_original, &native_original);
   release_page();
 }
 

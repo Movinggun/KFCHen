@@ -34,8 +34,13 @@ After a push, the GitHub build workflow runs **only the PS5 job** and uploads th
 ## KFCHen changes kept separate
 
 The ShellUI broker provides shared callbacks for the Store ELF at nexHEN's
-`RunScript` and `PUI.Application.Update` detours. These are owned by nexHEN;
-the Store registers with the broker rather than stacking another inline jump.
+`RunScript`, `PUI.Application.Update`, and `ConsoleLog` detours. These are
+owned by nexHEN; the Store registers with the broker rather than stacking
+another inline jump. The ConsoleLog callback receives messages before
+nexHEN's folder handler, so Store-owned messages can be consumed while folder
+messages continue through the original handler. The broker descriptor uses
+ABI 2. Its rendezvous filename retains `.v1` so a new build detects and
+refuses to unload a live ABI 1 image in the same ShellUI process.
 The broker path is under `/system_tmp/KFCHen`, while existing nexHEN data
 paths remain untouched. The broker and Store integration must be validated
 on a PS5 before claiming full simultaneous compatibility.

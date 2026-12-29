@@ -9,12 +9,16 @@
 
 #include <atomic>
 #include <cassert>
+#include <cstring>
 #include <thread>
 
 namespace {
 std::atomic<int> original_calls{0};
+std::atomic<int> console_original_calls{0};
 int order[5]{};
 unsigned order_index = 0;
+int console_order[4]{};
+unsigned console_order_index = 0;
 bool rooted = false, root_fails = false;
 int frame_stage = 0;
 
@@ -38,6 +42,49 @@ void after_update(FakeObject *) {
 }
 
 void original(void *, void *, void *) { ++original_calls; }
+void console_original(void *, void *, int, void *, void *) {
+  ++console_original_calls;
+}
+int console_unhandled(void *, void *, int, void *, void *,
+                      KFCHenConsoleNextV2, void *) {
+  return 0;
+}
+int console_consumed(void *, void *, int, void *, void *,
+                     KFCHenConsoleNextV2, void *) {
+  return 1;
+}
+int console_double_next(void *, void *message, int level, void *error,
+                        void *userarg, KFCHenConsoleNextV2 next,
+                        void *context) {
+  next(context, message, level, error, userarg);
+  next(context, message, level, error, userarg);
+  return 0;
+}
+void console_ordered_original(void *, void *, int, void *, void *) {
+  console_order[console_order_index++] = 3;
+}
+int console_around_a(void *, void *message, int level, void *error,
+                     void *userarg, KFCHenConsoleNextV2 next,
+                     void *context) {
+  console_order[console_order_index++] = 1;
+  next(context, message, level, error, userarg);
+  console_order[console_order_index++] = 4;
+  return 0;
+}
+int console_around_b(void *, void *, int, void *, void *,
+                     KFCHenConsoleNextV2, void *) {
+  console_order[console_order_index++] = 2;
+  return 0; // The broker auto-forwards to the terminal handler.
+}
+int console_owned_marker(void *, void *message, int level, void *error,
+                         void *userarg, KFCHenConsoleNextV2 next,
+                         void *context) {
+  if (message && std::strcmp(static_cast<const char *>(message),
+                             "kfc-owned") == 0)
+    return 1;
+  next(context, message, level, error, userarg);
+  return 0;
+}
 
 void double_next(void *, void *executor, void *bundle, KFCHenRunNextV1 next,
                  void *context) {
@@ -65,6 +112,17 @@ struct Blocker {
   std::atomic<bool> entered{false};
   std::atomic<bool> release{false};
 };
+
+int blocking_console(void *user, void *message, int level, void *error,
+                     void *userarg, KFCHenConsoleNextV2 next,
+                     void *context) {
+  auto *blocker = static_cast<Blocker *>(user);
+  blocker->entered = true;
+  while (!blocker->release)
+    std::this_thread::yield();
+  next(context, message, level, error, userarg);
+  return 0;
+}
 
 void blocking_update(void *user, void *) {
   auto *blocker = static_cast<Blocker *>(user);
@@ -115,6 +173,73 @@ int main() {
   assert(dispatch.remove(token_b) == 0);
   assert(dispatch.remove(token_a) == -1);
 
+  dispatch.console_log(nullptr, 0, nullptr, nullptr, console_original,
+                       nullptr);
+  assert(console_original_calls == 1);
+  hook.around_run_script = nullptr;
+  hook.around_console_log = console_unhandled;
+  assert(dispatch.add(&hook, 77, &token) == 0);
+  dispatch.console_log(nullptr, 0, nullptr, nullptr, console_original,
+                       nullptr);
+  assert(console_original_calls == 2);
+  assert(dispatch.remove(token) == 0);
+  hook.around_console_log = console_consumed;
+  assert(dispatch.add(&hook, 77, &token) == 0);
+  dispatch.console_log(nullptr, 0, nullptr, nullptr, console_original,
+                       nullptr);
+  assert(console_original_calls == 2);
+  assert(dispatch.remove(token) == 0);
+  hook.around_console_log = console_double_next;
+  assert(dispatch.add(&hook, 77, &token) == 0);
+  dispatch.console_log(nullptr, 0, nullptr, nullptr, console_original,
+                       nullptr);
+  assert(console_original_calls == 3);
+  assert(dispatch.remove(token) == 0);
+  hook.around_console_log = console_around_a;
+  assert(dispatch.add(&hook, 77, &token_a) == 0);
+  hook.around_console_log = console_around_b;
+  assert(dispatch.add(&hook, 77, &token_b) == 0);
+  dispatch.console_log(nullptr, 0, nullptr, nullptr,
+                       console_ordered_original, nullptr);
+  assert(console_order_index == 4);
+  for (unsigned i = 0; i < 4; ++i)
+    assert(console_order[i] == (int)i + 1);
+  assert(dispatch.remove(token_a) == 0);
+  assert(dispatch.remove(token_b) == 0);
+  hook.around_console_log = console_owned_marker;
+  assert(dispatch.add(&hook, 77, &token) == 0);
+  dispatch.console_log((void *)"nexhen-folder-sync", 0, nullptr, nullptr,
+                       console_original, nullptr);
+  assert(console_original_calls == 4);
+  dispatch.console_log((void *)"kfc-owned", 0, nullptr, nullptr,
+                       console_original, nullptr);
+  assert(console_original_calls == 4);
+  assert(dispatch.remove(token) == 0);
+
+  Blocker console_blocker;
+  hook.around_console_log = blocking_console;
+  hook.user = &console_blocker;
+  assert(dispatch.add(&hook, 77, &token) == 0);
+  std::thread console([&] {
+    dispatch.console_log(nullptr, 0, nullptr, nullptr, console_original,
+                         nullptr);
+  });
+  wait_true(console_blocker.entered);
+  std::atomic<bool> console_remove_done{false};
+  std::thread console_remove([&] {
+    assert(dispatch.remove(token) == 0);
+    console_remove_done = true;
+  });
+  for (unsigned i = 0; i < 1000; ++i)
+    std::this_thread::yield();
+  assert(!console_remove_done);
+  console_blocker.release = true;
+  console.join();
+  console_remove.join();
+  assert(console_remove_done && console_original_calls == 5);
+  hook.around_console_log = nullptr;
+  hook.user = nullptr;
+
   uint64_t limits[KFCHEN_HOOK_BROKER_MAX_SUBSCRIBERS]{};
   hook.around_run_script = omit_next;
   for (auto &limit : limits)
@@ -164,6 +289,10 @@ int main() {
          KFCHenPriorPage::stale_or_empty);
   page.shellui_pid = 58;
   page.magic = KFCHEN_HOOK_BROKER_MAGIC;
+  page.abi_version = 1;
+  page.struct_size = sizeof(page);
+  assert(KFCHenBrokerPriorPage(&page, 58) ==
+         KFCHenPriorPage::unsupported_live);
   page.abi_version = KFCHEN_HOOK_BROKER_ABI + 1;
   page.struct_size = sizeof(page);
   assert(KFCHenBrokerPriorPage(&page, 58) ==
